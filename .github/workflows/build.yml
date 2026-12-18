@@ -54,6 +54,36 @@ jobs:
         working-directory: aseprite/build
         run: ninja aseprite
 
+      - name: Bundle required DLLs
+        shell: pwsh
+        run: |
+          $bin = "$env:GITHUB_WORKSPACE\aseprite\build\bin"
+          Write-Host "--- DLL dependencies of aseprite.exe ---"
+          try { dumpbin /dependents "$bin\aseprite.exe" | Out-Host } catch { Write-Host "dumpbin not available" }
+          $dirs = @(
+            "C:\Program Files\OpenSSL\bin",
+            "C:\Program Files\OpenSSL-Win64\bin",
+            "C:\Program Files\Git\mingw64\bin",
+            "C:\Strawberry\c\bin",
+            "C:\msys64\mingw64\bin"
+          )
+          $found = $false
+          foreach ($d in $dirs) {
+            if (Test-Path "$d\libcrypto-3-x64.dll") {
+              Write-Host "Using OpenSSL DLLs from $d"
+              Copy-Item "$d\libcrypto-3-x64.dll" $bin
+              if (Test-Path "$d\libssl-3-x64.dll") { Copy-Item "$d\libssl-3-x64.dll" $bin }
+              $found = $true
+              break
+            }
+          }
+          if (-not $found) {
+            Get-ChildItem C:\ -Recurse -Filter libcrypto-3-x64.dll -ErrorAction SilentlyContinue |
+              Select-Object -First 1 | ForEach-Object { Copy-Item $_.FullName $bin; $found = $true }
+          }
+          if (-not $found) { throw "libcrypto-3-x64.dll not found on runner" }
+          Get-ChildItem $bin
+
       - name: Upload build (aseprite.exe + data folder)
         uses: actions/upload-artifact@v4
         with:
