@@ -1,0 +1,61 @@
+name: Build Aseprite (Windows)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Get Aseprite source with all submodules
+        shell: bash
+        run: |
+          git clone https://github.com/aseprite/aseprite.git aseprite
+          cd aseprite
+          # Commit that matches your aseprite-1_3_18_7.zip; falls back to the tag
+          git checkout a6667e23bf1e962cc6125d2d480bc2dc37fde519 || git checkout v1.3.18.7
+          git submodule update --init --recursive
+
+      - name: Install unzip
+        shell: bash
+        run: choco install unzip -y
+
+      - name: Download prebuilt Skia
+        shell: bash
+        working-directory: aseprite
+        run: |
+          this_dir=$(cygpath "$PWD")
+          skia_url=$(source $this_dir/laf/misc/skia-url.sh | xargs)
+          skia_file=$(basename $skia_url)
+          curl --ssl-revoke-best-effort -L -o "$skia_file" "$skia_url"
+          unzip -q "$skia_file" -d skia
+
+      - uses: aseprite/get-ninja@main
+
+      - uses: TheMrMilchmann/setup-msvc-dev@v4
+        with:
+          arch: x64
+
+      - name: Configure
+        shell: bash
+        working-directory: aseprite
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_TESTS=OFF \
+            -DENABLE_CCACHE=off \
+            -DLAF_BACKEND=skia \
+            -DSKIA_DIR=$(realpath skia) \
+            -DSKIA_LIBRARY_DIR=$(realpath skia/out/Release-x64)
+
+      - name: Compile
+        shell: bash
+        working-directory: aseprite/build
+        run: ninja aseprite
+
+      - name: Upload build (aseprite.exe + data folder)
+        uses: actions/upload-artifact@v4
+        with:
+          name: aseprite-windows-x64
+          path: aseprite/build/bin/
